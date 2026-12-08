@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useAppointments } from '../context/AppointmentContext';
 import {
   MOCK_DOCTORS,
   TIME_SLOTS,
   VISIT_TYPES,
 } from '../data/mockDoctors';
+import { bookAppointmentApi } from '../services/api';
 import { calculatePayableFee } from '../utils/appointmentUtils';
 
 function getTodayISO() {
@@ -14,41 +14,52 @@ function getTodayISO() {
 }
 
 export default function BookAppointmentPage() {
-  const { user } = useAuth();
-  const { bookAppointment } = useAppointments();
+  const { token, logout } = useAuth();
+  const navigate = useNavigate();
 
   const [doctorId, setDoctorId] = useState(MOCK_DOCTORS[0].id);
   const [date, setDate] = useState(getTodayISO());
   const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[0]);
   const [visitType, setVisitType] = useState('in-person');
+  const [submitting, setSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
   const [error, setError] = useState('');
 
   // Derived values computed during rendering (not stored in separate state)
   const selectedDoctor = MOCK_DOCTORS.find((doc) => doc.id === doctorId);
   const baseFee = selectedDoctor ? selectedDoctor.consultationFee : 0;
-  const payableFee = calculatePayableFee(baseFee, visitType);
+  const estimatedFee = calculatePayableFee(baseFee, visitType);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    if (submitting) return;
 
-    if (!selectedDoctor || !date || !timeSlot || !visitType) {
+    setError('');
+    setConfirmation(null);
+
+    if (!doctorId || !date || !timeSlot || !visitType) {
       setError('Please complete all booking fields.');
       return;
     }
 
-    const created = bookAppointment({
-      doctorName: selectedDoctor.name,
-      date,
-      timeSlot,
-      visitType,
-      fee: payableFee,
-      patientEmail: user?.email,
-      patientName: user?.name,
-    });
-
-    setConfirmation(created);
+    setSubmitting(true);
+    try {
+      const response = await bookAppointmentApi(
+        { doctorId, date, timeSlot, visitType },
+        token
+      );
+      const created = response?.appointment || response?.data || response;
+      setConfirmation(created);
+    } catch (err) {
+      if (err.status === 401) {
+        logout();
+        navigate('/', { replace: true });
+        return;
+      }
+      setError(err.message || 'Unable to book appointment. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -111,7 +122,11 @@ export default function BookAppointmentPage() {
 
           <div className="form-field">
             <span className="field-label">Visit Type</span>
-            <div className="visit-type-group" role="radiogroup" aria-label="Visit Type">
+            <div
+              className="visit-type-group"
+              role="radiogroup"
+              aria-label="Visit Type"
+            >
               {VISIT_TYPES.map((type) => (
                 <label
                   key={type.value}
@@ -138,8 +153,12 @@ export default function BookAppointmentPage() {
             </p>
           )}
 
-          <button type="submit" className="btn btn-primary">
-            Confirm Booking
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Booking...' : 'Confirm Booking'}
           </button>
         </form>
 
@@ -171,15 +190,17 @@ export default function BookAppointmentPage() {
           </dl>
 
           <div className="payable-box">
-            <span>Payable Fee</span>
-            <strong data-testid="payable-fee">₹{payableFee}</strong>
+            <span>Estimated Payable Fee</span>
+            <strong data-testid="payable-fee">₹{estimatedFee}</strong>
           </div>
 
           {confirmation && (
             <div className="alert-success" role="status">
               <p>
                 Appointment <strong>#{confirmation.appointmentNo}</strong>{' '}
-                booked with {confirmation.doctorName}.
+                booked
+                {confirmation.doctorName ? ` with ${confirmation.doctorName}` : ''}
+                {confirmation.fee !== undefined ? ` (Fee: ₹${confirmation.fee})` : ''}.
               </p>
               <Link to="/my-appointments" className="inline-link">
                 View in My Appointments →

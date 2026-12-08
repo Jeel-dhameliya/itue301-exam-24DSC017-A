@@ -422,6 +422,23 @@ a {
 }
 
 /* Filter Bar & Stats */
+.filters-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 240px));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.error-banner {
+  margin-bottom: 1rem;
+}
+
+.loading-state {
+  text-align: center;
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .filter-bar {
   display: flex;
   gap: 0.5rem;
