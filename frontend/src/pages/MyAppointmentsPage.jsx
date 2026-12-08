@@ -19,7 +19,8 @@ function normalizeAppointment(item) {
   return {
     id: item._id || item.id || item.appointmentNo,
     appointmentNo: item.appointmentNo,
-    doctorName: item.doctorName || item.doctor?.name || 'Doctor',
+    doctorName:
+      item.doctorName || item.doctorId?.name || item.doctor?.name || 'Doctor',
     date: item.date,
     timeSlot: item.timeSlot,
     visitType: item.visitType,

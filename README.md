@@ -24,7 +24,21 @@
 cd backend
 npm install
 cp .env.example .env
+npm run seed   # Seeds 3 sample doctors (idempotent)
 npm start
+```
+
+### Database Setup (MongoDB & Mongoose — Task 4)
+- Ensure MongoDB is running locally (`mongodb://127.0.0.1:27017/medislot`) or set `MONGO_URI` in `backend/.env`.
+- Run `npm run seed` inside `/backend` to insert the 3 sample doctors safely (safe to run multiple times without creating duplicates).
+- Mongoose schemas (`User`, `Doctor`, `Appointment`) include timestamps, validation rules, and indexes (`{ doctorId: 1, date: 1, timeSlot: 1 }` partial unique index and `{ patientId: 1, date: -1 }`).
+
+### Example Error Response (`400` / `409`)
+```json
+{
+  "success": false,
+  "message": "Selected time slot is already booked"
+}
 ```
 
 ### Required Environment Variables

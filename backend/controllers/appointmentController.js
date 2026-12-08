@@ -1,153 +1,166 @@
-const mongoose = require('mongoose');
-const { tempAppointments, tempDoctors } = require('../data/tempStore');
+const Appointment = require('../models/Appointment');
+const Doctor = require('../models/Doctor');
 
-const ALLOWED_STATUSES = [
-  'booked',
-  'checked-in',
-  'in-consultation',
-  'completed',
-  'cancelled',
-];
+const NEXT_VALID_STATUS = {
+  booked: 'checked-in',
+  'checked-in': 'in-consultation',
+  'in-consultation': 'completed',
+};
 
-function createAppointment(req, res) {
-  const { doctorId, date, timeSlot, visitType } = req.body;
-
-  const doctor = tempDoctors.find((doc) => doc._id === doctorId);
-  if (!doctor) {
-    return res.status(404).json({
-      success: false,
-      message: 'Doctor not found',
-    });
-  }
-
-  const dateOnly = date.split('T')[0];
-  const duplicate = tempAppointments.find(
-    (appt) =>
-      appt.doctorId === doctorId &&
-      appt.date === dateOnly &&
-      appt.timeSlot === timeSlot &&
-      appt.status !== 'cancelled'
-  );
-
-  if (duplicate) {
-    return res.status(409).json({
-      success: false,
-      message: 'Selected time slot is already booked',
-    });
-  }
-
-  const fee =
-    visitType === 'video'
-      ? Math.round(doctor.consultationFee * 0.8)
-      : doctor.consultationFee;
-
-  const appointment = {
-    _id: new mongoose.Types.ObjectId().toString(),
-    appointmentNo: `MS-${1001 + tempAppointments.length}`,
-    patientId: req.user.id,
-    doctorId: doctor._id,
-    doctorName: doctor.name,
-    date: dateOnly,
-    timeSlot,
-    visitType,
-    status: 'booked',
-    fee,
-  };
-
-  tempAppointments.push(appointment);
-
-  return res.status(201).json({
-    success: true,
-    message: 'Appointment booked successfully',
-    data: appointment,
-  });
+function generateAppointmentNo() {
+  const randomDigits = Math.floor(100 + Math.random() * 900);
+  return `MS${Date.now()}${randomDigits}`;
 }
 
-function getMyAppointments(req, res) {
-  const mine = tempAppointments.filter(
-    (appt) => appt.patientId === req.user.id
-  );
+async function createAppointment(req, res, next) {
+  try {
+    const { doctorId, date, timeSlot, visitType } = req.body;
 
-  return res.status(200).json({
-    success: true,
-    message: 'Appointments fetched successfully',
-    data: mine,
-  });
+    const doctor = await Doctor.findById(doctorId);
+    if (!doctor) {
+      return res.status(404).json({
+        success: false,
+        message: 'Doctor not found',
+      });
+    }
+
+    if (!doctor.isAvailable) {
+      return res.status(400).json({
+        success: false,
+        message: 'Selected doctor is currently unavailable',
+      });
+    }
+
+    const dateOnly = date.split('T')[0];
+
+    const existingBooking = await Appointment.findOne({
+      doctorId: doctor._id,
+      date: dateOnly,
+      timeSlot,
+      status: { $ne: 'cancelled' },
+    });
+
+    if (existingBooking) {
+      return res.status(409).json({
+        success: false,
+        message: 'Selected time slot is already booked',
+      });
+    }
+
+    // Server-side fee calculation (never trust client-supplied fee)
+    const fee =
+      visitType === 'video'
+        ? Math.round(doctor.consultationFee * 0.8)
+        : doctor.consultationFee;
+
+    const appointment = await Appointment.create({
+      appointmentNo: generateAppointmentNo(),
+      patientId: req.user.id,
+      doctorId: doctor._id,
+      date: dateOnly,
+      timeSlot,
+      visitType,
+      fee,
+      status: 'booked',
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Appointment booked successfully',
+      data: appointment,
+    });
+  } catch (err) {
+    return next(err);
+  }
 }
 
-function cancelAppointment(req, res) {
-  const { id } = req.params;
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid appointment ID',
+async function getMyAppointments(req, res, next) {
+  try {
+    const appointments = await Appointment.find({ patientId: req.user.id })
+      .populate('doctorId', 'name specialization')
+      .sort({ date: -1, createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Appointments fetched successfully',
+      data: appointments,
     });
+  } catch (err) {
+    return next(err);
   }
-
-  const appointment = tempAppointments.find((appt) => appt._id === id);
-  if (!appointment) {
-    return res.status(404).json({
-      success: false,
-      message: 'Appointment not found',
-    });
-  }
-
-  if (appointment.patientId !== req.user.id) {
-    return res.status(403).json({
-      success: false,
-      message: 'Forbidden: you can only cancel your own appointments',
-    });
-  }
-
-  if (appointment.status !== 'booked') {
-    return res.status(400).json({
-      success: false,
-      message: 'Only booked appointments can be cancelled',
-    });
-  }
-
-  appointment.status = 'cancelled';
-
-  return res.status(200).json({
-    success: true,
-    message: 'Appointment cancelled successfully',
-    data: appointment,
-  });
 }
 
-function updateAppointmentStatus(req, res) {
-  const { id } = req.params;
-  const { status } = req.body || {};
+async function cancelAppointment(req, res, next) {
+  try {
+    const { id } = req.params;
 
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid appointment ID',
+    const appointment = await Appointment.findById(id);
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Appointment not found',
+      });
+    }
+
+    if (appointment.patientId.toString() !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: you can only cancel your own appointments',
+      });
+    }
+
+    if (appointment.status !== 'booked') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only booked appointments can be cancelled',
+      });
+    }
+
+    appointment.status = 'cancelled';
+    await appointment.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Appointment cancelled successfully',
+      data: appointment,
     });
+  } catch (err) {
+    return next(err);
   }
+}
 
-  if (!ALLOWED_STATUSES.includes(status)) {
-    return res.status(400).json({
-      success: false,
-      message: `Invalid status. Allowed values: ${ALLOWED_STATUSES.join(', ')}`,
+async function updateAppointmentStatus(req, res, next) {
+  try {
+    const { id } = req.params;
+    const { status } = req.body || {};
+
+    const appointment = await Appointment.findById(id);
+    if (!appointment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Appointment not found',
+      });
+    }
+
+    const expectedNext = NEXT_VALID_STATUS[appointment.status];
+    if (!expectedNext || status !== expectedNext) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status transition from ${appointment.status} to ${status}`,
+      });
+    }
+
+    appointment.status = status;
+    await appointment.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Appointment status updated successfully',
+      data: appointment,
     });
+  } catch (err) {
+    return next(err);
   }
-
-  const appointment = tempAppointments.find((appt) => appt._id === id);
-  if (!appointment) {
-    return res.status(404).json({
-      success: false,
-      message: 'Appointment not found',
-    });
-  }
-
-  appointment.status = status;
-
-  return res.status(200).json({
-    success: true,
-    message: 'Appointment status updated successfully',
-    data: appointment,
-  });
 }
 
 module.exports = {

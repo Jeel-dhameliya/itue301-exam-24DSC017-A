@@ -1,51 +1,40 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const mongoose = require('mongoose');
+const User = require('../models/User');
 const { getJwtSecret } = require('../middleware/authGuard');
-const { tempUsers } = require('../data/tempStore');
 
 async function register(req, res, next) {
   try {
-    const { name, email, password } = req.body || {};
+    const { name, email, password, phone } = req.body || {};
 
-    if (!name || !email || !password) {
+    if (!password || String(password).length < 6) {
       return res.status(400).json({
         success: false,
-        message: 'Name, email, and password are required',
-      });
-    }
-
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const existingUser = tempUsers.find((u) => u.email === normalizedEmail);
-    if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: 'An account with this email already exists',
+        message: 'Password is required (minimum 6 characters)',
       });
     }
 
     const passwordHash = await bcrypt.hash(String(password), 10);
 
     // Always enforce patient role on public registration (ignore client-supplied role)
-    const newUser = {
-      id: new mongoose.Types.ObjectId().toString(),
-      name: String(name).trim(),
-      email: normalizedEmail,
-      passwordHash,
+    const createdUser = await User.create({
+      name,
+      email,
+      password: passwordHash,
+      phone,
       role: 'patient',
-    };
-
-    tempUsers.push(newUser);
+    });
 
     return res.status(201).json({
       success: true,
       message: 'Patient registered successfully',
       data: {
         user: {
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-          role: newUser.role,
+          id: createdUser._id.toString(),
+          name: createdUser.name,
+          email: createdUser.email,
+          phone: createdUser.phone,
+          role: createdUser.role,
         },
       },
     });
@@ -66,7 +55,10 @@ async function login(req, res, next) {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    const user = tempUsers.find((u) => u.email === normalizedEmail);
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+password'
+    );
+
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -74,7 +66,7 @@ async function login(req, res, next) {
       });
     }
 
-    const isMatch = await bcrypt.compare(String(password), user.passwordHash);
+    const isMatch = await bcrypt.compare(String(password), user.password);
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -90,9 +82,11 @@ async function login(req, res, next) {
       });
     }
 
-    const token = jwt.sign({ id: user.id, role: user.role }, secret, {
-      expiresIn: '1h',
-    });
+    const token = jwt.sign(
+      { id: user._id.toString(), role: user.role },
+      secret,
+      { expiresIn: '1h' }
+    );
 
     return res.status(200).json({
       success: true,
@@ -100,9 +94,10 @@ async function login(req, res, next) {
       data: {
         token,
         user: {
-          id: user.id,
+          id: user._id.toString(),
           name: user.name,
           email: user.email,
+          phone: user.phone,
           role: user.role,
         },
       },
