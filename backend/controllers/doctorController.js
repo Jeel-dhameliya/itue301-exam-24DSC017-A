@@ -1,8 +1,26 @@
 const Doctor = require('../models/Doctor');
+const {
+  getCachedDoctors,
+  setCachedDoctors,
+  invalidateDoctorCache,
+} = require('../utils/doctorCache');
 
 async function getDoctors(_req, res, next) {
   try {
-    const doctors = await Doctor.find().sort({ createdAt: 1 });
+    const cachedDoctors = getCachedDoctors();
+    if (cachedDoctors) {
+      res.set('X-Cache', 'HIT');
+      return res.status(200).json({
+        success: true,
+        message: 'Doctors fetched successfully',
+        data: cachedDoctors,
+      });
+    }
+
+    const doctors = await Doctor.find().sort({ createdAt: 1 }).lean();
+    setCachedDoctors(doctors);
+
+    res.set('X-Cache', 'MISS');
     return res.status(200).json({
       success: true,
       message: 'Doctors fetched successfully',
@@ -37,6 +55,8 @@ async function updateDoctorAvailability(req, res, next) {
         message: 'Doctor not found',
       });
     }
+
+    invalidateDoctorCache();
 
     return res.status(200).json({
       success: true,

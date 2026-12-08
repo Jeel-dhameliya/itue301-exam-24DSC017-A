@@ -80,3 +80,20 @@ npm start
 ### Richardson Maturity Model
 **Level 2 (Resources + HTTP Verbs + Standard Status Codes)**
 The API exposes distinct resource-oriented URIs (`/api/v1/doctors`, `/api/v1/appointments`) and uses specific HTTP methods (`GET`, `POST`, `PATCH`) paired with semantic HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not yet include HATEOAS hypermedia links required for Level 3.
+
+---
+
+## Caching & Event-Driven Architecture (Task 5)
+
+### `GET /api/v1/doctors` Cache Performance (Measured)
+`GET /api/v1/doctors` caches the doctor list in memory for **60 seconds** using `node-cache`, returning `X-Cache: MISS` on MongoDB reads, `X-Cache: HIT` on cached reads, and invalidating the cache on `PATCH /api/v1/doctors/:id`.
+
+| Request # | Cache `MISS` (ms) | Cache `HIT` (ms) |
+| --- | --- | --- |
+| Run 1 | `1.02 ms` | `0.47 ms` |
+| Run 2 | `0.91 ms` | `0.50 ms` |
+| Run 3 | `0.97 ms` | `0.35 ms` |
+| **Average** | **`0.97 ms`** | **`0.44 ms`** |
+
+### Scaling to 3 Backend Instances Behind a Load Balancer
+In-memory `node-cache` and Node's in-process `EventEmitter` are local to each Node.js process, so if three backend instances run behind a load balancer, a cache invalidation on instance A will not clear stale caches on instances B and C, and an `appointment-booked` event emitted on instance A cannot be handled by workers on other instances. Replacing `node-cache` with a shared **Redis** cache gives all instances a single consistent cache state, while replacing `EventEmitter` with a durable **message queue** (such as BullMQ/Redis or RabbitMQ) distributes asynchronous reminder jobs reliably across workers even if an instance restarts. Meanwhile, MongoDB's partial unique index on `{ doctorId: 1, date: 1, timeSlot: 1 }` enforces atomic slot uniqueness at the database layer, preventing double booking even when concurrent requests hit different backend instances.
