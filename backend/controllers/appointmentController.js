@@ -98,6 +98,23 @@ async function getMyAppointments(req, res, next) {
   }
 }
 
+async function getAllAppointments(_req, res, next) {
+  try {
+    const appointments = await Appointment.find()
+      .populate('doctorId', 'name specialization')
+      .populate('patientId', 'name email phone')
+      .sort({ date: -1, createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      message: 'All clinic appointments fetched successfully',
+      data: appointments,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function cancelAppointment(req, res, next) {
   try {
     const { id } = req.params;
@@ -174,6 +191,7 @@ async function updateAppointmentStatus(req, res, next) {
 module.exports = {
   createAppointment,
   getMyAppointments,
+  getAllAppointments,
   cancelAppointment,
   updateAppointmentStatus,
 };

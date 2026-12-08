@@ -1,6 +1,6 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useState } from 'react';
 
-const AUTH_STORAGE_KEY = 'medislot_auth';
+export const AUTH_STORAGE_KEY = 'medislot_auth';
 
 const AuthContext = createContext(null);
 
@@ -22,7 +22,7 @@ function readStoredAuth() {
 export function AuthProvider({ children }) {
   const [authState, setAuthState] = useState(readStoredAuth);
 
-  const login = ({ user, token, role }) => {
+  const login = useCallback(({ user, token, role }) => {
     const nextState = {
       user: user || null,
       token: token || null,
@@ -34,16 +34,16 @@ export function AuthProvider({ children }) {
     } catch {
       // Ignore storage errors in restricted environments
     }
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setAuthState({ user: null, token: null, role: null });
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
-  };
+  }, []);
 
   const value = {
     user: authState.user,

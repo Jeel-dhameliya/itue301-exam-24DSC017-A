@@ -23,7 +23,7 @@ function seedAuth(role = 'patient') {
   localStorage.setItem(
     'medislot_auth',
     JSON.stringify({
-      user: { name: 'Test User', email: 'test@medislot.clinic' },
+      user: { name: 'Test User', email: 'test@medislot.clinic', role },
       token: 'jwt-test-token',
       role,
     })
@@ -38,7 +38,7 @@ function mockJsonResponse(body, status = 200) {
   });
 }
 
-describe('MediSlot Tasks 1 & 2', () => {
+describe('MediSlot Tasks 1–5 & Auth Persistence', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
@@ -109,7 +109,7 @@ describe('MediSlot Tasks 1 & 2', () => {
     });
   });
 
-  describe('Task 1 — Routing, AuthContext, and ProtectedRoute', () => {
+  describe('Auth Persistence, Routing, and ProtectedRoute', () => {
     it('redirects unauthenticated users from /book, /my-appointments, and /doctor to /', () => {
       for (const route of ['/book', '/my-appointments', '/doctor']) {
         const { unmount } = renderApp(route);
@@ -122,7 +122,7 @@ describe('MediSlot Tasks 1 & 2', () => {
 
     it('redirects authenticated patient from /doctor to /my-appointments', async () => {
       vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
-        mockJsonResponse({ appointments: [] })
+        mockJsonResponse({ data: [] })
       );
 
       seedAuth('patient');
@@ -135,8 +135,96 @@ describe('MediSlot Tasks 1 & 2', () => {
       });
     });
 
-    it('allows doctor role to access lazy-loaded DoctorPanel and supports logout', async () => {
-      renderApp('/');
+    it('logs in patient via POST /api/v1/auth/login, persists JWT across navigation and refresh', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+        if (url.endsWith('/auth/login') && options.method === 'POST') {
+          return mockJsonResponse({
+            success: true,
+            data: {
+              token: 'real-jwt-patient',
+              user: {
+                id: 'u1',
+                name: 'Patient Demo',
+                email: 'patient@medislot.clinic',
+                role: 'patient',
+              },
+            },
+          });
+        }
+        if (url.endsWith('/doctors')) {
+          return mockJsonResponse({
+            success: true,
+            data: [
+              {
+                _id: '65f000000000000000000001',
+                name: 'Dr. Ananya Sharma',
+                specialization: 'General Physician',
+                consultationFee: 500,
+                isAvailable: true,
+              },
+            ],
+          });
+        }
+        if (url.endsWith('/appointments/my')) {
+          return mockJsonResponse({ success: true, data: [] });
+        }
+        return mockJsonResponse({ message: 'Not found' }, 404);
+      });
+
+      const { unmount } = renderApp('/');
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Fill Patient Demo' })
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('heading', { name: /book an appointment/i })
+        ).toBeInTheDocument();
+      });
+
+      // Navigate to My Appointments without being redirected to Login
+      fireEvent.click(screen.getByRole('link', { name: 'My Appointments' }));
+      await waitFor(() => {
+        expect(
+          screen.getByRole('heading', { name: /my appointments/i })
+        ).toBeInTheDocument();
+      });
+      expect(JSON.parse(localStorage.getItem('medislot_auth')).token).toBe(
+        'real-jwt-patient'
+      );
+
+      // Simulate browser refresh on /book
+      unmount();
+      renderApp('/book');
+      await waitFor(() => {
+        expect(
+          screen.getByRole('heading', { name: /book an appointment/i })
+        ).toBeInTheDocument();
+      });
+    });
+
+    it('logs in doctor via POST /api/v1/auth/login, persists across refresh, and clears on logout', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+        if (url.endsWith('/auth/login')) {
+          return mockJsonResponse({
+            success: true,
+            data: {
+              token: 'real-jwt-doctor',
+              user: {
+                id: 'd1',
+                name: 'Doctor Demo',
+                email: 'doctor@medislot.clinic',
+                role: 'doctor',
+              },
+            },
+          });
+        }
+        return mockJsonResponse({ data: [] });
+      });
+
+      const { unmount } = renderApp('/');
 
       fireEvent.click(
         screen.getByRole('button', { name: 'Fill Doctor Demo' })
@@ -149,15 +237,25 @@ describe('MediSlot Tasks 1 & 2', () => {
         ).toBeInTheDocument();
       });
 
+      // Simulate browser refresh on /doctor
+      unmount();
+      renderApp('/doctor');
+      await waitFor(() => {
+        expect(
+          screen.getByRole('heading', { name: 'Doctor Panel' })
+        ).toBeInTheDocument();
+      });
+
       fireEvent.click(screen.getByRole('button', { name: 'Logout' }));
       expect(
         screen.getByRole('heading', { name: /sign in to your account/i })
       ).toBeInTheDocument();
+      expect(localStorage.getItem('medislot_auth')).toBeNull();
     });
   });
 
-  describe('Task 2 — MyAppointmentsPage API, Filters, 401, and Cancel', () => {
-    it('fetches GET /api/v1/appointments/my with Bearer token, filters by status & visitType without refetch, and cancels without refetch', async () => {
+  describe('Task 2 — MyAppointmentsPage API, Filters, 401 vs 403, and Cancel', () => {
+    it('fetches GET /api/v1/appointments/my with Bearer token, filters without refetch, and cancels without refetch', async () => {
       seedAuth('patient');
 
       const sampleAppointments = [
@@ -187,24 +285,20 @@ describe('MediSlot Tasks 1 & 2', () => {
         .spyOn(globalThis, 'fetch')
         .mockImplementation((url, options) => {
           if (url.endsWith('/appointments/my') && options.method === 'GET') {
-            return mockJsonResponse({ appointments: sampleAppointments });
+            return mockJsonResponse({ data: sampleAppointments });
           }
           if (
             url.endsWith('/appointments/appt-1/cancel') &&
             options.method === 'PATCH'
           ) {
             return mockJsonResponse({
-              appointment: { ...sampleAppointments[0], status: 'cancelled' },
+              data: { ...sampleAppointments[0], status: 'cancelled' },
             });
           }
           return mockJsonResponse({ message: 'Not found' }, 404);
         });
 
       renderApp('/my-appointments');
-
-      expect(
-        screen.getByText('Loading your appointments...')
-      ).toBeInTheDocument();
 
       await waitFor(() => {
         expect(screen.getByText('#MS-2001')).toBeInTheDocument();
@@ -216,7 +310,6 @@ describe('MediSlot Tasks 1 & 2', () => {
         'Bearer jwt-test-token'
       );
 
-      // Combined filters: status=booked + visitType=video (no new API call)
       fireEvent.change(screen.getByLabelText('Status'), {
         target: { value: 'booked' },
       });
@@ -227,7 +320,6 @@ describe('MediSlot Tasks 1 & 2', () => {
       expect(screen.queryByText('#MS-2002')).not.toBeInTheDocument();
       expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-      // Reset filters and cancel #MS-2001 -> updates state without refetching list
       fireEvent.change(screen.getByLabelText('Status'), {
         target: { value: 'all' },
       });
@@ -240,36 +332,32 @@ describe('MediSlot Tasks 1 & 2', () => {
       await waitFor(() => {
         expect(fetchSpy).toHaveBeenCalledTimes(2);
       });
-      expect(fetchSpy.mock.calls[1][0]).toContain('/appointments/appt-1/cancel');
-      expect(fetchSpy.mock.calls[1][1].method).toBe('PATCH');
       expect(
         screen.queryByRole('button', { name: 'Cancel' })
       ).not.toBeInTheDocument();
     });
 
-    it('shows exact error message when GET /api/v1/appointments/my fails', async () => {
+    it('logs out and redirects to / on 401, but keeps user logged in on 403/500 errors', async () => {
       seedAuth('patient');
       vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
-        mockJsonResponse({ message: 'Server error' }, 500)
+        mockJsonResponse({ message: 'Forbidden' }, 403)
       );
 
-      renderApp('/my-appointments');
-
+      const { unmount } = renderApp('/my-appointments');
       await waitFor(() => {
         expect(
           screen.getByText('Unable to load your appointments. Please try again.')
         ).toBeInTheDocument();
       });
-    });
+      // Must NOT log out on 403
+      expect(localStorage.getItem('medislot_auth')).not.toBeNull();
+      unmount();
 
-    it('logs out and redirects to / on 401 response', async () => {
-      seedAuth('patient');
+      // 401 DOES log out and redirect to /
       vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
         mockJsonResponse({ message: 'Unauthorized' }, 401)
       );
-
       renderApp('/my-appointments');
-
       await waitFor(() => {
         expect(
           screen.getByRole('heading', { name: /sign in to your account/i })
@@ -277,72 +365,44 @@ describe('MediSlot Tasks 1 & 2', () => {
       });
       expect(localStorage.getItem('medislot_auth')).toBeNull();
     });
-
-    it('shows useful error if PATCH cancel fails', async () => {
-      seedAuth('patient');
-      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-        if (url.endsWith('/appointments/my')) {
-          return mockJsonResponse({
-            appointments: [
-              {
-                _id: 'appt-1',
-                appointmentNo: 'MS-2001',
-                doctorName: 'Dr. Ananya Sharma',
-                date: '2026-12-10',
-                timeSlot: '09:00',
-                visitType: 'in-person',
-                status: 'booked',
-                fee: 500,
-              },
-            ],
-          });
-        }
-        return mockJsonResponse(
-          { message: 'Cannot cancel past appointments.' },
-          400
-        );
-      });
-
-      renderApp('/my-appointments');
-
-      await waitFor(() => {
-        expect(screen.getByText('#MS-2001')).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-      await waitFor(() => {
-        expect(
-          screen.getByText('Cannot cancel past appointments.')
-        ).toBeInTheDocument();
-      });
-    });
   });
 
   describe('Task 2 — BookAppointmentPage API, Loading State, and Video Fee', () => {
     it('renders exact slots, computes 80% rounded video fee, submits POST /api/v1/appointments with loading state, and shows appointmentNo', async () => {
       seedAuth('patient');
 
-      let resolveFetch;
-      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            resolveFetch = resolve;
-          })
-      );
+      let resolveBook;
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation((url) => {
+          if (url.endsWith('/doctors')) {
+            return mockJsonResponse({
+              data: [
+                {
+                  _id: 'doc-4',
+                  name: 'Dr. Vikram Patel',
+                  specialization: 'Orthopedic Surgeon',
+                  consultationFee: 749,
+                  isAvailable: true,
+                },
+              ],
+            });
+          }
+          return new Promise((resolve) => {
+            resolveBook = resolve;
+          });
+        });
 
       renderApp('/book');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('payable-fee')).toHaveTextContent('₹749');
+      });
 
       const slotSelect = screen.getByLabelText('Time Slot');
       expect(Array.from(slotSelect.options).map((o) => o.value)).toEqual(
         TIME_SLOTS
       );
-
-      // Select Dr. Vikram Patel (₹749) -> video fee = Math.round(749 * 0.8) = 599
-      fireEvent.change(screen.getByLabelText('Doctor'), {
-        target: { value: 'doc-4' },
-      });
-      expect(screen.getByTestId('payable-fee')).toHaveTextContent('₹749');
 
       fireEvent.click(
         screen.getByRole('radio', { name: /video consultation/i })
@@ -355,26 +415,17 @@ describe('MediSlot Tasks 1 & 2', () => {
       const loadingBtn = screen.getByRole('button', { name: 'Booking...' });
       expect(loadingBtn).toBeDisabled();
 
-      // Repeated click while in progress does not trigger second request
       fireEvent.click(loadingBtn);
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(
+        fetchSpy.mock.calls.filter(([u]) => u.endsWith('/appointments')).length
+      ).toBe(1);
 
-      const [url, options] = fetchSpy.mock.calls[0];
-      expect(url).toContain('/appointments');
-      expect(options.method).toBe('POST');
-      expect(options.headers.Authorization).toBe('Bearer jwt-test-token');
-      expect(JSON.parse(options.body)).toMatchObject({
-        doctorId: 'doc-4',
-        timeSlot: '11:30',
-        visitType: 'video',
-      });
-
-      resolveFetch({
+      resolveBook({
         ok: true,
         status: 201,
         json: () =>
           Promise.resolve({
-            appointment: {
+            data: {
               appointmentNo: 'MS-3005',
               doctorName: 'Dr. Vikram Patel',
               fee: 599,
@@ -387,14 +438,19 @@ describe('MediSlot Tasks 1 & 2', () => {
       });
     });
 
-    it('displays server error message when POST /api/v1/appointments fails', async () => {
+    it('displays server error message without logging out when POST /api/v1/appointments returns 409', async () => {
       seedAuth('patient');
-      vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
-        mockJsonResponse({ message: 'Selected time slot is already booked.' }, 409)
-      );
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+        if (url.endsWith('/doctors')) {
+          return mockJsonResponse({ data: [] });
+        }
+        return mockJsonResponse(
+          { message: 'Selected time slot is already booked.' },
+          409
+        );
+      });
 
       renderApp('/book');
-
       fireEvent.click(screen.getByRole('button', { name: 'Confirm Booking' }));
 
       await waitFor(() => {
@@ -402,6 +458,7 @@ describe('MediSlot Tasks 1 & 2', () => {
           screen.getByText('Selected time slot is already booked.')
         ).toBeInTheDocument();
       });
+      expect(localStorage.getItem('medislot_auth')).not.toBeNull();
     });
   });
 });

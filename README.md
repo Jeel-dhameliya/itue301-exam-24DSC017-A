@@ -1,5 +1,42 @@
 # MediSlot — Clinic Appointment Booking System
 
+## Local Setup & Startup Instructions
+
+### Prerequisites
+- Node.js & npm
+- **Local MongoDB** running at `mongodb://127.0.0.1:27017/medislot` (MongoDB must be started locally before running the backend or seed scripts).
+- **Port Note (macOS):** macOS ControlCenter may occupy port `5000`, so this project runs the backend on port **`5001`**.
+
+### Local Configuration
+- Backend `PORT=5001`
+- `MONGO_URI=mongodb://127.0.0.1:27017/medislot`
+- Frontend `VITE_API_URL=http://localhost:5001/api/v1`
+- `CLIENT_URL=http://localhost:5173`
+
+### Backend Startup
+```bash
+cd backend
+npm install
+cp .env.example .env
+npm run seed          # Seeds 3 sample doctors (idempotent)
+node seeds/seedDemoUsers.js  # Seeds demo patient and doctor accounts
+npm start
+```
+
+### Frontend Startup
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173` in your browser.
+
+### Demo Accounts (Seeded Roles)
+- **Patient Account:** `patient@medislot.clinic` — Role: `patient` (can access `/book` and `/my-appointments`)
+- **Doctor Account:** `doctor@medislot.clinic` — Role: `doctor` (can access `/doctor` Doctor Panel, `/book`, and `/my-appointments`)
+
+---
+
 ## Lazy Loading & Bundle Size Comparison (Task 2)
 
 `DoctorPanel` (`/doctor`) is code-split using `React.lazy()` and wrapped in `<Suspense>` inside `frontend/src/App.jsx`. Because `DoctorPanel` is restricted to users with the `doctor` role, splitting it into its own chunk prevents patients from downloading doctor-only code on initial load.
@@ -43,12 +80,12 @@ npm start
 
 ### Required Environment Variables
 - **Backend (`backend/.env`):**
-  - `PORT` — Express server port (default: `5000`)
-  - `MONGO_URI` — MongoDB connection string (used by `backend/config/db.js`; full Mongoose schemas will be added in Task 4)
-  - `JWT_SECRET` — Secret key used to sign and verify 1-hour JWTs
-  - `CLIENT_URL` — Allowed CORS origin for the frontend (default: `http://localhost:5173`)
+  - `PORT` — Express server port (`5001` on macOS to avoid ControlCenter on `5000`)
+  - `MONGO_URI` — MongoDB connection string (`mongodb://127.0.0.1:27017/medislot`)
+  - `JWT_SECRET` — Secret key used to sign and verify 1-hour JWTs (keep private in `.env`)
+  - `CLIENT_URL` — Allowed CORS origin for the frontend (`http://localhost:5173`)
 - **Frontend (`frontend/.env`):**
-  - `VITE_API_URL` — Backend API base URL (default: `http://localhost:5000/api/v1`)
+  - `VITE_API_URL` — Backend API base URL (`http://localhost:5001/api/v1`)
 
 ### REST Endpoints
 

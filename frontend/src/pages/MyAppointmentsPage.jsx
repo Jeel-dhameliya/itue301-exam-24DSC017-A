@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import AppointmentCard from '../components/AppointmentCard';
 import { useAuth } from '../context/AuthContext';
 import { cancelAppointmentApi, getMyAppointments } from '../services/api';
@@ -30,7 +30,7 @@ function normalizeAppointment(item) {
 }
 
 export default function MyAppointmentsPage() {
-  const { token, logout } = useAuth();
+  const { token, role, logout } = useAuth();
   const navigate = useNavigate();
 
   const [appointments, setAppointments] = useState([]);
@@ -42,6 +42,7 @@ export default function MyAppointmentsPage() {
   const [visitTypeFilter, setVisitTypeFilter] = useState('all');
 
   useEffect(() => {
+    if (role === 'doctor') return undefined;
     let active = true;
 
     async function fetchAppointments() {
@@ -75,7 +76,11 @@ export default function MyAppointmentsPage() {
     return () => {
       active = false;
     };
-  }, [token, logout, navigate]);
+  }, [token, role, logout, navigate]);
+
+  if (role === 'doctor') {
+    return <Navigate to="/doctor" replace />;
+  }
 
   const handleCancel = async (appointmentNo) => {
     setCancelError('');

@@ -8,6 +8,16 @@ const STATUS_STYLE_MAP = {
   cancelled: 'status-pill--cancelled',
 };
 
+function getDoctorInitials(name) {
+  if (!name) return 'DR';
+  const cleaned = String(name).replace(/^Dr\.?\s+/i, '').trim();
+  const parts = cleaned.split(/\s+/);
+  return parts
+    .slice(0, 2)
+    .map((p) => p.charAt(0).toUpperCase())
+    .join('');
+}
+
 export default function AppointmentCard({
   appointmentNo,
   doctorName,
@@ -24,9 +34,14 @@ export default function AppointmentCard({
   return (
     <article className="appointment-card" data-testid="appointment-card">
       <div className="appointment-card-header">
-        <div>
-          <span className="appointment-no">#{appointmentNo}</span>
-          <h3 className="appointment-doctor">{doctorName}</h3>
+        <div className="doctor-title-row">
+          <div className="doc-avatar" aria-hidden="true">
+            {getDoctorInitials(doctorName)}
+          </div>
+          <div>
+            <span className="appointment-no">#{appointmentNo}</span>
+            <h3 className="appointment-doctor">{doctorName}</h3>
+          </div>
         </div>
         <div className="appointment-badges">
           {visitType === 'video' && (
@@ -54,10 +69,10 @@ export default function AppointmentCard({
         </div>
         <div>
           <dt>Visit Type</dt>
-          <dd>{visitType}</dd>
+          <dd className="capitalize">{visitType}</dd>
         </div>
         <div>
-          <dt>Fee</dt>
+          <dt>Consultation Fee</dt>
           <dd>₹{fee}</dd>
         </div>
       </dl>
