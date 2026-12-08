@@ -1,6 +1,6 @@
 # MediSlot — Clinic Appointment Booking System
 
-## Lazy Loading & Bundle Size Comparison
+## Lazy Loading & Bundle Size Comparison (Task 2)
 
 `DoctorPanel` (`/doctor`) is code-split using `React.lazy()` and wrapped in `<Suspense>` inside `frontend/src/App.jsx`. Because `DoctorPanel` is restricted to users with the `doctor` role, splitting it into its own chunk prevents patients from downloading doctor-only code on initial load.
 
@@ -14,3 +14,55 @@
 ### How Lazy Loading Works Here
 - On `/`, `/book`, and `/my-appointments`, the browser downloads only the main JS bundle (`183.18 kB`).
 - When a `doctor` user navigates to `/doctor`, React dynamically imports `DoctorPanel`, triggering a network request for `DoctorPanel-*.js` (`2.11 kB`) while displaying the `<Suspense>` fallback (`Loading Doctor Panel...`).
+
+---
+
+## Backend Setup & REST API (Task 3)
+
+### Installation & Startup
+```bash
+cd backend
+npm install
+cp .env.example .env
+npm start
+```
+
+### Required Environment Variables
+- **Backend (`backend/.env`):**
+  - `PORT` — Express server port (default: `5000`)
+  - `MONGO_URI` — MongoDB connection string (used by `backend/config/db.js`; full Mongoose schemas will be added in Task 4)
+  - `JWT_SECRET` — Secret key used to sign and verify 1-hour JWTs
+  - `CLIENT_URL` — Allowed CORS origin for the frontend (default: `http://localhost:5173`)
+- **Frontend (`frontend/.env`):**
+  - `VITE_API_URL` — Backend API base URL (default: `http://localhost:5000/api/v1`)
+
+### REST Endpoints
+
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/register` | Public | Register a patient account (ignores client-supplied role) |
+| `POST` | `/api/v1/auth/login` | Public | Authenticate user and return 1-hour Bearer JWT |
+| `GET` | `/api/v1/doctors` | Public | List clinic doctors and availability |
+| `PATCH` | `/api/v1/doctors/:id` | Doctor (`doctor`) | Update doctor availability/slots |
+| `POST` | `/api/v1/appointments` | Patient (`patient`) | Book a validated clinic appointment |
+| `GET` | `/api/v1/appointments/my` | Patient (`patient`) | Fetch appointments for the logged-in patient |
+| `PATCH` | `/api/v1/appointments/:id/cancel` | Patient (owner only) | Cancel own booked appointment |
+| `PATCH` | `/api/v1/appointments/:id/status` | Doctor (`doctor`) | Update appointment consultation status |
+
+### Authentication & Authorization
+- Protected routes use `authGuard` (`Authorization: Bearer <token>`) to verify the JWT and attach `req.user = { id, role }`.
+- Role-restricted routes use `authorize(...roles)` to return `403 Forbidden` when the authenticated user's role is not permitted.
+
+### HTTP Status Codes
+- `200` OK — Successful GET / PATCH / login
+- `201` Created — Successful registration / appointment booking
+- `400` Bad Request — Missing or invalid input (`validateAppointment`)
+- `401` Unauthorized — Missing, invalid, or expired JWT / bad credentials
+- `403` Forbidden — Insufficient role permissions or cancelling another patient's appointment
+- `404` Not Found — Unknown route or missing resource
+- `409` Conflict — Duplicate email or already-booked time slot
+- `500` Internal Server Error — Unhandled server error (no stack trace exposed)
+
+### Richardson Maturity Model
+**Level 2 (Resources + HTTP Verbs + Standard Status Codes)**
+The API exposes distinct resource-oriented URIs (`/api/v1/doctors`, `/api/v1/appointments`) and uses specific HTTP methods (`GET`, `POST`, `PATCH`) paired with semantic HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not yet include HATEOAS hypermedia links required for Level 3.
